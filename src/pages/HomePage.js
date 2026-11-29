@@ -3498,6 +3498,7 @@ class HomePage extends Page {
         placeholder.innerHTML = `
             <div id="hero-carousel-container" 
                  class="hero-carousel-container ${carouselStyle} ${isCompact ? 'compact' : ''} skeleton focusable" 
+                 data-focus-class="hero-focused"
                  tabindex="0">
                 <div class="hero-carousel">
                     <div class="hero-carousel-track">
