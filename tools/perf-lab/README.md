@@ -14,6 +14,18 @@ CPU throttling (`--cpu`) imitates slower TVs. Calibrated against measurements on
 Samsung QN90D (Tizen 9): `--cpu 8` ≈ that TV (slightly slower), `--cpu 20` ≈ an older/weaker TV.
 Raster threads are not throttled, so raster-heavy problems are under-reported.
 
+## Try a build by hand (visible "TV" window)
+
+```bash
+npm run build:modern && cp -r dist/modern dist/tv-test/perf
+node tools/perf-lab/mock-server.mjs --quiet --app perf=dist/tv-test/perf --app upstream=dist/tv-test/upstream
+node tools/perf-lab/tv-browser.mjs --url http://127.0.0.1:8097/app/perf/index.html --cpu 8
+```
+
+Opens a chromeless 1920×1080 Chrome window with the Tizen 9 user agent, CPU throttled (8× ≈ QN90D) and the
+FPS meter on. Log in to any Jellyfin server inside it (Jellyfin allows cross-origin clients). Keyboard = remote:
+arrows, Enter, Escape/Backspace = Back. Both builds share one origin, so one login covers both.
+
 ## Setup
 
 ```bash
