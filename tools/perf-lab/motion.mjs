@@ -14,6 +14,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { Lab, sleep } from './lab.mjs';
+import { profiles, analyse } from './motion-lib.mjs';
 
 const argv = process.argv.slice(2);
 const multi = (n) => argv.flatMap((a, i) => (a === n ? [argv[i + 1]] : []));
@@ -56,101 +57,6 @@ async function capture(lab, fn) {
     await done;
     lab.cdp.listeners.set('Tracing.dataCollected', []);
     return ev;
-}
-
-// Decode screenshots in the page itself and reduce each to a 1-D luminance profile
-async function profiles(lab, shots, axis) {
-    const out = [];
-    for (let i = 0; i < shots.length; i += 20) {
-        const batch = shots.slice(i, i + 20).map((s) => s.data);
-        const res = await lab.eval(`(async () => {
-            const imgs = ${JSON.stringify(batch)};
-            const res = [];
-            for (const b64 of imgs) {
-                const img = new Image();
-                img.src = 'data:image/jpeg;base64,' + b64;
-                await img.decode();
-                const c = document.createElement('canvas');
-                c.width = img.naturalWidth; c.height = img.naturalHeight;
-                const g = c.getContext('2d');
-                g.drawImage(img, 0, 0);
-                const W = c.width, H = c.height;
-                const d = g.getImageData(0, 0, W, H).data;
-                const prof = [];
-                if (${JSON.stringify(axis)} === 'y') {
-                    // vertical profile over the content strip (skip the sidebar on the left)
-                    const x0 = Math.floor(W * 0.12), x1 = Math.floor(W * 0.95);
-                    for (let y = 0; y < H; y++) { let s = 0; for (let x = x0; x < x1; x += 2) { const o = (y * W + x) * 4; s += d[o] + d[o+1] + d[o+2]; } prof.push(s); }
-                } else {
-                    // horizontal profile over the middle band
-                    const y0 = Math.floor(H * 0.35), y1 = Math.floor(H * 0.85);
-                    for (let x = 0; x < W; x++) { let s = 0; for (let y = y0; y < y1; y += 2) { const o = (y * W + x) * 4; s += d[o] + d[o+1] + d[o+2]; } prof.push(s); }
-                }
-                res.push({ w: W, h: H, prof });
-            }
-            return res;
-        })()`);
-        out.push(...res);
-    }
-    return out;
-}
-
-function shiftBetween(a, b, maxShift) {
-    // best integer shift s minimising mean |a[i] - b[i+s]|
-    let best = 0;
-    let bestErr = Infinity;
-    const n = a.length;
-    for (let s = -maxShift; s <= maxShift; s++) {
-        let err = 0;
-        let cnt = 0;
-        for (let i = Math.max(0, -s); i < Math.min(n, n - s); i += 1) {
-            err += Math.abs(a[i] - b[i + s]);
-            cnt++;
-        }
-        err /= cnt || 1;
-        if (err < bestErr) {
-            bestErr = err;
-            best = s;
-        }
-    }
-    return { shift: best, err: bestErr };
-}
-
-function analyse(frames, scale) {
-    // frames: [{ts, prof}] in presentation order
-    const steps = [];
-    for (let i = 1; i < frames.length; i++) {
-        const same = frames[i].prof.every((v, k) => Math.abs(v - frames[i - 1].prof[k]) < 1);
-        const { shift } = same ? { shift: 0 } : shiftBetween(frames[i - 1].prof, frames[i].prof, 60);
-        steps.push({ dt: (frames[i].ts - frames[i - 1].ts) / 1000, shift: shift * scale, same });
-    }
-    // Motion segments: runs of non-zero shifts, allowing single zero steps inside
-    let stalls = 0;
-    let gaps = 0;
-    let moving = 0;
-    let jerkSum = 0;
-    let stepSum = 0;
-    for (let i = 0; i < steps.length; i++) {
-        const prev = steps[i - 1];
-        const next = steps[i + 1];
-        const isMoving = steps[i].shift !== 0;
-        const inMotion = isMoving || (prev && next && prev.shift !== 0 && next.shift !== 0);
-        if (!inMotion) continue;
-        moving++;
-        if (!isMoving) stalls++;
-        if (steps[i].dt > 25) gaps++;
-        if (prev && prev.shift !== 0 && isMoving && Math.sign(prev.shift) === Math.sign(steps[i].shift)) {
-            jerkSum += Math.abs(Math.abs(steps[i].shift) - Math.abs(prev.shift));
-            stepSum += Math.abs(steps[i].shift);
-        }
-    }
-    return {
-        frames: frames.length,
-        motionFrames: moving,
-        stallPct: moving ? +((100 * stalls) / moving).toFixed(1) : 0,
-        gapPct: moving ? +((100 * gaps) / moving).toFixed(1) : 0,
-        jerk: stepSum ? +(jerkSum / stepSum).toFixed(2) : 0
-    };
 }
 
 const lab = new Lab({ profileDir: profile, debugPort: 9700 + Math.floor(Math.random() * 200) });

@@ -26,6 +26,11 @@ Opens a chromeless 1920×1080 Chrome window with the Tizen 9 user agent, CPU thr
 FPS meter on. Log in to any Jellyfin server inside it (Jellyfin allows cross-origin clients). Keyboard = remote:
 arrows, Enter, Escape/Backspace = Back. Both builds share one origin, so one login covers both.
 
+Type `r` + Enter in that terminal to record the next 20 s of use (`--record-seconds`). The trace is saved in
+`dist/tv-test/recordings/` (open it in Chrome DevTools → Performance) and a report is printed: stalled frames
+while the content moves (from the frames actually shown), Chrome's dropped frames, and every main-thread
+hitch over 50 ms with its main causes. Recording itself costs a little (screenshots), so compare builds with it on.
+
 ## Setup
 
 ```bash
