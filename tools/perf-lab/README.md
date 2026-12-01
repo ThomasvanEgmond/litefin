@@ -30,6 +30,7 @@ Type `r` + Enter in that terminal to record the next 20 s of use (`--record-seco
 `dist/tv-test/recordings/` (open it in Chrome DevTools → Performance) and a report is printed: stalled frames
 while the content moves (from the frames actually shown), Chrome's dropped frames, and every main-thread
 hitch over 50 ms with its main causes. Recording itself costs a little (screenshots), so compare builds with it on.
+Re-run the report on any saved trace with `node tools/perf-lab/analyse-trace.mjs <trace.json>`.
 
 ## Setup
 

@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { Lab, sleep } from './lab.mjs';
-import { profiles, analyse, frameAndTaskReport } from './motion-lib.mjs';
+import { sessionReport } from './motion-lib.mjs';
 
 const argv = process.argv.slice(2);
 const one = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
@@ -85,30 +85,7 @@ async function record() {
     fs.writeFileSync(file, JSON.stringify({ traceEvents: ev }));
     console.log(`Saved ${file} (open in Chrome DevTools > Performance > Load profile)`);
 
-    const rep = frameAndTaskReport(ev);
-    const shots = ev
-        .filter((e) => e.name === 'Screenshot' && e.args?.snapshot)
-        .map((e) => ({ ts: e.ts, data: e.args.snapshot }))
-        .sort((a, b) => a.ts - b.ts);
-    if (shots.length > 5) {
-        const prof = await profiles(lab, shots, 'xy');
-        const frames = shots.map((s, i) => ({ ts: s.ts, y: prof[i].y, x: prof[i].x }));
-        const m = analyse(frames, 1080 / prof[0].h, true);
-        console.log(
-            `Motion: ${m.motionFrames} moving frames, STALLED ${m.stallPct}% (frames shown twice while moving), jerk ${m.jerk}` +
-                (m.stallTimes.length
-                    ? `\n  stalls at: ${m.stallTimes.map((t) => ((t - rep.t0) / 1e6).toFixed(1) + 's').join(', ')}`
-                    : '')
-        );
-    }
-    console.log(`Chrome frames: ${rep.frames}, dropped ${rep.droppedPct}%`);
-    if (rep.long.length) {
-        console.log('Main-thread hitches > 50 ms:');
-        for (const t of rep.long)
-            console.log(`  ${(t.at / 1000).toFixed(1)}s  ${t.ms.toFixed(0)} ms  ${t.causes.join(', ')}`);
-    } else {
-        console.log('No main-thread hitches > 50 ms.');
-    }
+    for (const line of await sessionReport(lab, ev)) console.log(line);
     recording = false;
     console.log('Type r + Enter to record again.');
 }

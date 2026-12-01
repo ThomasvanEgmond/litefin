@@ -265,10 +265,10 @@ export function summarise(rec, traceEvents) {
         keys: rec.keys.length,
         mainFrames: d.length,
         mainSlowPct: d.length ? +((100 * slow.length) / d.length).toFixed(1) : 0,
-        mainWorst: d.length ? +Math.max(...d).toFixed(0) : 0,
+        mainWorst: d.length ? +d.reduce((a, b) => Math.max(a, b), 0).toFixed(0) : 0,
         mainOver50: d.filter((x) => x > 50).length,
         longTasks: long.length,
-        longWorst: long.length ? +Math.max(...long.map((l) => l[1])).toFixed(0) : 0
+        longWorst: long.length ? +long.reduce((a, l) => Math.max(a, l[1]), 0).toFixed(0) : 0
     };
     if (traceEvents && traceEvents.length) {
         const mainT = traceEvents.find((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain');
