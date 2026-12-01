@@ -164,10 +164,6 @@ const LARGE_SCROLL_SNAP_FRACTION = 0.45;
 // still slowing true hero/multi-row leaps.
 const LARGE_JUMP_THRESHOLD_PX = 700;
 
-// Longest a native smooth scroll (hybrid camera start) is tracked when the
-// engine has no scrollend event (Chromium < 114)
-const NATIVE_START_MAX_MS = 900;
-
 // A fresh scroll (on either axis) starts this many frames after the call. The
 // focus change that triggers it (style, layout, layer work and the raster of the
 // card's focus scale) lands in the same 1-3 frames; starting the motion right
@@ -229,8 +225,6 @@ class ScrollController {
         // ====================================================================
         this._nativeScrollActive = false;
         this._nativeScrollTimeout = null;
-        // Hybrid camera start: the native smooth scroll in flight (see _startNativeVertical)
-        this._nativeStart = null;
 
         // Resume timer for the CSS-composited horizontal track transition
         // (the only animated path that has no RAF completion callback).
@@ -647,94 +641,6 @@ class ScrollController {
             if (timer) clearTimeout(timer);
             eventBus.off('scroll:finished', run);
         };
-    }
-
-    /**
-     * Whether a vertical camera move from standstill may use the browser's own
-     * smooth scroll (pref:cameraNativeStart, default on; needs scroll-behavior
-     * support: Chromium 61+, i.e. Tizen 4+ / webOS 5+).
-     * @param {HTMLElement} container
-     * @returns {boolean}
-     * @private
-     */
-    _canNativeStart(container) {
-        if (storage.getItem('pref:cameraNativeStart') === 'false') return false;
-        if (!container || typeof container.scrollTo !== 'function') return false;
-        if (this._nativeStartSupported === undefined) {
-            this._nativeStartSupported =
-                typeof document !== 'undefined' && 'scrollBehavior' in document.documentElement.style;
-        }
-        return this._nativeStartSupported;
-    }
-
-    /**
-     * Start a vertical move with the browser's smooth scroll, tracked so a press
-     * during it can hand over to the camera at the same position and speed.
-     * @param {HTMLElement} container
-     * @param {number} targetScroll
-     * @private
-     */
-    _startNativeVertical(container, targetScroll) {
-        this._endNativeStart();
-        const st = { container, samples: [], timer: null, onScroll: null, onEnd: null };
-        st.onScroll = () => {
-            st.samples.push([performance.now(), container.scrollTop]);
-            if (st.samples.length > 3) st.samples.shift();
-        };
-        st.onEnd = () => {
-            if (this._nativeStart !== st) return;
-            this._endNativeStart();
-            this._checkScrollFinished();
-        };
-        container.addEventListener('scroll', st.onScroll, { passive: true });
-        container.addEventListener('scrollend', st.onEnd);
-        // scrollend is Chromium 114+; older engines end on the timer
-        st.timer = setTimeout(st.onEnd, NATIVE_START_MAX_MS);
-        this._nativeStart = st;
-        this._nativeScrollActive = true;
-        this._nativeTargetScroll = targetScroll;
-        this._pauseImagePrewarm();
-        container.scrollTo({ top: targetScroll, behavior: 'smooth' });
-    }
-
-    /**
-     * Stop tracking the native start (does not stop the scroll itself).
-     * @private
-     */
-    _endNativeStart() {
-        const st = this._nativeStart;
-        if (!st) return;
-        this._nativeStart = null;
-        clearTimeout(st.timer);
-        st.container.removeEventListener('scroll', st.onScroll);
-        st.container.removeEventListener('scrollend', st.onEnd);
-        this._nativeScrollActive = false;
-        this._nativeTargetScroll = null;
-    }
-
-    /**
-     * Position and speed of the running native scroll at the moment a camera
-     * glide would take over, from its last scroll samples.
-     * @returns {{x: number, v: number}}
-     * @private
-     */
-    _takeOverNativeStart() {
-        const st = this._nativeStart;
-        const container = st.container;
-        const s = st.samples;
-        let x = container.scrollTop;
-        let v = 0;
-        if (s.length >= 2) {
-            const [t1, x1] = s[s.length - 2];
-            const [t2, x2] = s[s.length - 1];
-            if (t2 > t1) v = (x2 - x1) / (t2 - t1);
-            const target = this._nativeTargetScroll;
-            x = x2 + v * Math.max(0, cameraAnimator.takeoverTime() - t2);
-            // Never past the native scroll's own destination
-            if (target !== null && (x - x2) * (target - x2) > 0 && Math.abs(x - x2) > Math.abs(target - x2)) x = target;
-        }
-        this._endNativeStart();
-        return { x, v };
     }
 
     /**
@@ -1199,33 +1105,11 @@ class ScrollController {
             return; // same destination, let the glide finish
         }
 
-        // Hybrid start: a move from standstill uses the browser's own smooth scroll.
-        // Every newly started Web Animation costs the TV 2-3 late frames at its
-        // start (measured on Tizen 9), the browser's scroll animation does not.
-        // A press during that scroll hands over to the camera, which keeps up.
-        let nativeCur = null;
-        if (this._nativeStart && this._nativeStart.container === container) {
-            if (dur > 0 && Math.abs((this._nativeTargetScroll ?? -1) - targetScroll) < SCROLL_SNAP_THRESHOLD) {
-                return; // same destination, let the native scroll finish
-            }
-            nativeCur = this._takeOverNativeStart();
-        } else if (!running && dur > 0 && this._canNativeStart(container)) {
-            this._startNativeVertical(container, targetScroll);
-            return;
-        }
-
         // Where the content is on screen (and how fast it moves) when this glide takes over
-        const cur = running
-            ? ch.stateAt(cameraAnimator.takeoverTime())
-            : nativeCur || { x: container.scrollTop, v: 0 };
+        const cur = running ? ch.stateAt(cameraAnimator.takeoverTime()) : { x: container.scrollTop, v: 0 };
 
-        // The browser clamps scrollTop; continue from what it actually accepted.
-        // A running native smooth scroll is only stopped by scrollTo, not by scrollTop.
-        if (nativeCur && typeof container.scrollTo === 'function') {
-            container.scrollTo({ top: targetScroll, behavior: 'instant' });
-        } else {
-            container.scrollTop = targetScroll;
-        }
+        // The browser clamps scrollTop; continue from what it actually accepted
+        container.scrollTop = targetScroll;
         const target = container.scrollTop;
         ch.scrollTarget = target;
         const distance = Math.abs(target - cur.x);
@@ -2243,7 +2127,6 @@ class ScrollController {
                 clearTimeout(this._nativeScrollTimeout);
                 this._nativeScrollTimeout = null;
             }
-            this._endNativeStart();
             this._nativeScrollActive = false;
             this._nativeTargetScroll = null;
             this._vCamera.cancel();
