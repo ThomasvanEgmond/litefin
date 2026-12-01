@@ -17,8 +17,9 @@ Raster threads are not throttled, so raster-heavy problems are under-reported.
 ## Try a build by hand (visible "TV" window)
 
 ```bash
-npm run build:modern && cp -r dist/modern dist/tv-test/perf
-node tools/perf-lab/mock-server.mjs --quiet --app perf=dist/tv-test/perf --app upstream=dist/tv-test/upstream
+# keep lab builds OUTSIDE dist/ — `npm run package` cleans dist/
+npm run build:modern && cp -r dist/modern ~/.litefin-perf-lab/builds/perf
+node tools/perf-lab/mock-server.mjs --quiet --app perf=~/.litefin-perf-lab/builds/perf --app upstream=~/.litefin-perf-lab/builds/upstream
 node tools/perf-lab/tv-browser.mjs --url http://127.0.0.1:8097/app/perf/index.html --cpu 8
 ```
 
@@ -27,7 +28,7 @@ FPS meter on. Log in to any Jellyfin server inside it (Jellyfin allows cross-ori
 arrows, Enter, Escape/Backspace = Back. Both builds share one origin, so one login covers both.
 
 Type `r` + Enter in that terminal to record the next 20 s of use (`--record-seconds`). The trace is saved in
-`dist/tv-test/recordings/` (open it in Chrome DevTools → Performance) and a report is printed: stalled frames
+`~/.litefin-perf-lab/recordings/` (open it in Chrome DevTools → Performance) and a report is printed: stalled frames
 while the content moves (from the frames actually shown), Chrome's dropped frames, and every main-thread
 hitch over 50 ms with its main causes. Recording itself costs a little (screenshots), so compare builds with it on.
 Re-run the report on any saved trace with `node tools/perf-lab/analyse-trace.mjs <trace.json>`.
