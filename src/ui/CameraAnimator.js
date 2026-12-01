@@ -102,7 +102,7 @@ let holdSupportCache = null;
 
 /**
  * True when running transitions can be stretched (Document.getAnimations and
- * the linear() easing: Chromium 113+, e.g. Tizen 9).
+ * the linear() easing: Chromium 113+, e.g. Tizen 9, webOS 24+).
  * @returns {boolean}
  */
 function isHoldSupported() {
