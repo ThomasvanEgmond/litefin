@@ -31,10 +31,8 @@ const LATENCY_MAX_MS = 120;
 
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
-// Transitions that may be held until the glide ends: the focus scale of cards and
-// badges. Not opacity: a library grid has dozens of image fade-ins running, and
-// re-stretching them on every glide cost 80-150 ms per press on the TV.
-const HOLD_PROPERTIES = { transform: true, '-webkit-transform': true };
+// Transitions that may be held until the glide ends (the ones the compositor runs)
+const HOLD_PROPERTIES = { transform: true, '-webkit-transform': true, opacity: true };
 // Samples of the original curve in a hold easing; enough for sub-pixel accuracy
 const HOLD_SAMPLES = 24;
 // Margin past the glide end: a pending transition starts a frame or two after we see it
@@ -208,7 +206,7 @@ class CameraAnimator {
     }
 
     /**
-     * Keep short transform transitions running until the glides end.
+     * Keep short compositor transitions running until the glides end.
      *
      * When an animation ends while a glide is still moving, Chromium (seen on
      * Tizen 9 / Chromium 120) services every running animation on the main
