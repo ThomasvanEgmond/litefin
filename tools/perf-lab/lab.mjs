@@ -75,7 +75,8 @@ class Cdp {
 }
 
 export class Lab {
-    constructor({ profileDir, debugPort = 9333, headless = true, cpu = 1, gpuRaster = false } = {}) {
+    constructor({ profileDir, debugPort = 9333, headless = true, cpu = 1, gpuRaster = false, appWindow = false } = {}) {
+        this.appWindow = appWindow;
         this.gpuRaster = gpuRaster;
         this.profileDir = profileDir;
         this.debugPort = debugPort;
@@ -90,7 +91,7 @@ export class Lab {
         const flags = [
             `--remote-debugging-port=${this.debugPort}`,
             `--user-data-dir=${this.profileDir}`,
-            '--window-size=1920,1080',
+            this.appWindow ? '--window-size=1920,1200' : '--window-size=1920,1080',
             '--force-device-scale-factor=1',
             `--user-agent=${TIZEN_UA}`,
             '--no-first-run',
@@ -104,7 +105,9 @@ export class Lab {
         if (this.headless) flags.push('--headless=new');
         // TVs rasterize on the CPU (software raster); match that unless asked otherwise
         if (!this.gpuRaster) flags.push('--disable-gpu-rasterization');
-        flags.push(url || 'about:blank');
+        // Visible TV window: chromeless app window, maximized; otherwise a plain tab
+        if (this.appWindow) flags.push('--start-maximized', `--app=${url || 'about:blank'}`);
+        else flags.push(url || 'about:blank');
         this.proc = spawn(exe, flags, { stdio: 'ignore' });
         for (let i = 0; i < 50; i++) {
             try {
