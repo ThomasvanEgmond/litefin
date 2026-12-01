@@ -145,7 +145,9 @@ export function frameAndTaskReport(ev) {
     const frames = ev.filter((e) => e.name === 'PipelineReporter' && e.ph === 'b' && e.args?.frame_reporter);
     const counted = frames.filter((e) => /PRESENTED|DROPPED/.test(e.args.frame_reporter.state));
     const dropped = counted.filter((e) => e.args.frame_reporter.state === 'STATE_DROPPED').length;
-    const t0 = Math.min(...ev.filter((e) => e.ts > 0 && onMain(e)).map((e) => e.ts));
+    // Loop, not Math.min(...array): traces have hundreds of thousands of events
+    let t0 = Infinity;
+    for (const e of ev) if (e.ts > 0 && e.ts < t0 && onMain(e)) t0 = e.ts;
     const tasks = ev
         .filter((e) => e.ph === 'X' && e.name === 'ThreadControllerImpl::RunTask' && onMain(e) && e.dur > 50000)
         .sort((a, b) => a.ts - b.ts);
@@ -180,4 +182,41 @@ export function frameAndTaskReport(ev) {
         long,
         t0
     };
+}
+
+/**
+ * Full session report (motion from screenshots + frame verdicts + long tasks) as text lines.
+ * @param {import('./lab.mjs').Lab} lab - an open page used to decode screenshots
+ * @param {object[]} ev - trace events
+ * @returns {Promise<string[]>}
+ */
+export async function sessionReport(lab, ev) {
+    const lines = [];
+    const rep = frameAndTaskReport(ev);
+    const shots = ev
+        .filter((e) => e.name === 'Screenshot' && e.args?.snapshot)
+        .map((e) => ({ ts: e.ts, data: e.args.snapshot }))
+        .sort((a, b) => a.ts - b.ts);
+    if (shots.length > 5) {
+        const prof = await profiles(lab, shots, 'xy');
+        const frames = shots.map((s, i) => ({ ts: s.ts, y: prof[i].y, x: prof[i].x }));
+        const m = analyse(frames, 1080 / prof[0].h, true);
+        lines.push(
+            `Motion: ${m.motionFrames} moving frames, STALLED ${m.stallPct}% (frames shown twice while moving), jerk ${m.jerk}`
+        );
+        if (m.stallTimes.length) {
+            lines.push(`  stalls at: ${m.stallTimes.map((t) => ((t - rep.t0) / 1e6).toFixed(1) + 's').join(', ')}`);
+        }
+    } else {
+        lines.push('Motion: no screenshots in this trace');
+    }
+    lines.push(`Chrome frames: ${rep.frames}, dropped ${rep.droppedPct}%`);
+    if (rep.long.length) {
+        lines.push('Main-thread hitches > 50 ms:');
+        for (const t of rep.long)
+            lines.push(`  ${(t.at / 1000).toFixed(1)}s  ${t.ms.toFixed(0)} ms  ${t.causes.join(', ')}`);
+    } else {
+        lines.push('No main-thread hitches > 50 ms.');
+    }
+    return lines;
 }
