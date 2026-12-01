@@ -106,6 +106,24 @@ const SCENARIOS = {
             await press(lab, 'up', 8);
         });
     },
+    // Back from Details to the Library grid (page transition)
+    'library-back': async (lab, build) => {
+        await openHome(lab, build);
+        const viewId = await lab.eval(`document.querySelector('.media-row .media-card')?.dataset.itemId`);
+        await lab.goto(`${base}/app/${build}/index.html#/library/${viewId}`);
+        await lab.waitFor(`document.querySelectorAll('.library-grid .media-card').length > 20`, 30000);
+        await sleep(3000);
+        await press(lab, 'down', 3, 400);
+        await sleep(1500);
+        await lab.key('enter');
+        await lab.waitFor(`location.hash.startsWith('#/details')`, 10000, 50);
+        await sleep(3000);
+        return measured(lab, async () => {
+            await lab.key('back');
+            await lab.waitFor(`location.hash.startsWith('#/library')`, 10000, 50);
+            await sleep(2500);
+        });
+    },
     // Open details from Home and come back: page transitions
     'details-back': async (lab, build) => {
         await openHome(lab, build);
