@@ -31,95 +31,6 @@ const LATENCY_MAX_MS = 120;
 
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
-// Transitions that may be held until the glide ends (the ones the compositor runs)
-const HOLD_PROPERTIES = { transform: true, '-webkit-transform': true, opacity: true };
-// Samples of the original curve in a hold easing; enough for sub-pixel accuracy
-const HOLD_SAMPLES = 24;
-// Margin past the glide end: a pending transition starts a frame or two after we see it
-const HOLD_MARGIN_MS = 2 * CAMERA_FRAME_MS;
-
-const EASING_KEYWORDS = {
-    linear: [0, 0, 1, 1],
-    ease: [0.25, 0.1, 0.25, 1],
-    'ease-in': [0.42, 0, 1, 1],
-    'ease-out': [0, 0, 0.58, 1],
-    'ease-in-out': [0.42, 0, 0.58, 1]
-};
-
-/**
- * Output of a cubic-bezier timing function at input progress `p`.
- * @param {number} p - 0..1
- * @param {number[]} c - [x1, y1, x2, y2]
- * @returns {number}
- */
-function cubicBezierAt(p, c) {
-    const [x1, y1, x2, y2] = c;
-    const bx = (t) => 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t;
-    const by = (t) => 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
-    let lo = 0;
-    let hi = 1;
-    let t = p;
-    for (let i = 0; i < 32; i++) {
-        t = (lo + hi) / 2;
-        if (bx(t) < p) lo = t;
-        else hi = t;
-    }
-    return by(t);
-}
-
-/**
- * Easing that plays `easing` over the first `fraction` of an animation and then
- * holds the end value: a transition stretched to 1/fraction of its duration
- * with this easing looks exactly like the original one, it just ends later.
- * Returns null for easings it cannot reproduce (steps(), linear(...)).
- *
- * @param {string} easing - Timing easing of the original animation
- * @param {number} fraction - Original duration / new duration (0..1]
- * @returns {string|null}
- */
-export function holdEasing(easing, fraction) {
-    let c = EASING_KEYWORDS[easing] || null;
-    if (!c) {
-        const m = /^cubic-bezier\(([^)]+)\)$/.exec(String(easing).trim());
-        if (!m) return null;
-        c = m[1].split(',').map(Number);
-        if (c.length !== 4 || c.some((v) => !isFinite(v))) return null;
-    }
-    const f = Math.max(0, Math.min(1, fraction));
-    const points = ['0'];
-    for (let i = 1; i <= HOLD_SAMPLES; i++) {
-        const p = i / HOLD_SAMPLES;
-        const y = i === HOLD_SAMPLES ? 1 : cubicBezierAt(p, c);
-        points.push(`${Number(y.toFixed(4))} ${Number((p * f * 100).toFixed(3))}%`);
-    }
-    points.push('1 100%');
-    return `linear(${points.join(', ')})`;
-}
-
-let holdSupportCache = null;
-
-/**
- * True when running transitions can be stretched (Document.getAnimations and
- * the linear() easing: Chromium 113+, e.g. Tizen 9, webOS 24+).
- * @returns {boolean}
- */
-function isHoldSupported() {
-    if (holdSupportCache === null) {
-        try {
-            holdSupportCache =
-                typeof document !== 'undefined' &&
-                typeof document.getAnimations === 'function' &&
-                typeof requestAnimationFrame === 'function' &&
-                typeof CSS !== 'undefined' &&
-                typeof CSS.supports === 'function' &&
-                CSS.supports('transition-timing-function', 'linear(0, 1)');
-        } catch (_) {
-            holdSupportCache = false;
-        }
-    }
-    return holdSupportCache;
-}
-
 /**
  * True when this engine can run the camera (Web Animations with Element.animate).
  * Chromium 36+ (every Tizen 3+ and webOS 3+ engine); not WebKit 538 (Tizen 2.x).
@@ -198,76 +109,6 @@ export class CameraChannel {
 class CameraAnimator {
     constructor() {
         this._latency = LATENCY_DEFAULT_MS;
-        // Latest end (performance.now() clock) of the glides in flight
-        this._holdUntil = 0;
-        this._holdFrame = null;
-        // Original timing of the transitions we stretched
-        this._heldTiming = typeof WeakMap === 'function' ? new WeakMap() : null;
-    }
-
-    /**
-     * Keep short compositor transitions running until the glides end.
-     *
-     * When an animation ends while a glide is still moving, Chromium (seen on
-     * Tizen 9 / Chromium 120) services every running animation on the main
-     * thread for the rest of the glide: a full main-thread frame and commit on
-     * every frame, which drops frames at the end of the move. A focus change
-     * starts exactly such animations with every glide (the 200 ms card scale,
-     * the badge scale), so they are stretched to end with the glide. The
-     * visible curve stays the same: the original easing plays over the
-     * original duration and then holds the end value (see holdEasing).
-     *
-     * Runs at the start of the next frame: FocusManager changes the focus
-     * classes right after starting the glide, and getAnimations() computes that
-     * frame's style early, so the new transitions are stretched before they are
-     * handed to the compositor (no restart).
-     *
-     * @param {number} end - Glide end time (performance.now() clock)
-     * @private
-     */
-    _holdTransitionsUntil(end) {
-        if (!isHoldSupported() || !this._heldTiming) return;
-        this._holdUntil = this._holdUntil > now() ? Math.max(this._holdUntil, end) : end;
-        if (this._holdFrame) return;
-        this._holdFrame = requestAnimationFrame(() => {
-            this._holdFrame = null;
-            this._stretchTransitions();
-        });
-    }
-
-    /** @private */
-    _stretchTransitions() {
-        const end = this._holdUntil + HOLD_MARGIN_MS;
-        if (end <= now()) return;
-        let animations;
-        try {
-            animations = document.getAnimations();
-        } catch (_) {
-            return;
-        }
-        const timelineNow =
-            document.timeline && typeof document.timeline.currentTime === 'number'
-                ? document.timeline.currentTime
-                : now();
-        for (let i = 0; i < animations.length; i++) {
-            const a = animations[i];
-            if (!a.transitionProperty || !HOLD_PROPERTIES[a.transitionProperty]) continue;
-            if (a.playState !== 'running' || !a.effect) continue;
-            try {
-                const timing = a.effect.getTiming();
-                const base = this._heldTiming.get(a) || { duration: timing.duration, easing: timing.easing };
-                if (typeof base.duration !== 'number' || base.duration <= 0 || timing.delay > 0) continue;
-                const start = typeof a.startTime === 'number' ? a.startTime : timelineNow;
-                const needed = end - start;
-                if (needed <= timing.duration + 4) continue;
-                const easing = holdEasing(base.easing, base.duration / needed);
-                if (!easing) continue;
-                a.effect.updateTiming({ duration: needed, easing });
-                this._heldTiming.set(a, base);
-            } catch (_) {
-                // Transition finished or was replaced meanwhile
-            }
-        }
     }
 
     /**
@@ -331,8 +172,6 @@ class CameraAnimator {
             finish();
             return;
         }
-
-        this._holdTransitionsUntil(channel.predictedStart + timing.duration);
 
         const lead = anims[0];
         lead.onfinish = () => {
