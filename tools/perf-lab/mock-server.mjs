@@ -495,6 +495,22 @@ function route(method, p, q) {
     if (lp === '/livetv/info') return { Services: [], IsEnabled: false, EnabledUsers: [] };
     if (lp === '/livetv/channels' || lp === '/livetv/programs' || lp === '/livetv/recordings')
         return { Items: [], TotalRecordCount: 0 };
+    // Played / favourite marks change the data, like a real server
+    if ((m = lp.match(/^\/(?:users\/[0-9a-f]{32}\/)?(?:userplayeditems|playeditems)\/([0-9a-f]{32})$/))) {
+        const it = items.get(m[1]);
+        if (it) {
+            it.UserData.Played = method === 'POST';
+            if (it.UserData.Played) it.UserData.PlaybackPositionTicks = 0;
+            return { ...it.UserData };
+        }
+    }
+    if ((m = lp.match(/^\/(?:users\/[0-9a-f]{32}\/)?(?:userfavoriteitems|favoriteitems)\/([0-9a-f]{32})$/))) {
+        const it = items.get(m[1]);
+        if (it) {
+            it.UserData.IsFavorite = method === 'POST';
+            return { ...it.UserData };
+        }
+    }
     if (lp.startsWith('/litefin/') || lp.startsWith('/web/')) return 404;
     if (method !== 'GET') return 204;
     return undefined;

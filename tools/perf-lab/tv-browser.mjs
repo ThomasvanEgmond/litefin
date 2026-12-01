@@ -26,7 +26,8 @@ const url = one('--url', 'http://127.0.0.1:8097/app/perf/index.html');
 const cpu = Number(one('--cpu', '8'));
 const recordSeconds = Number(one('--record-seconds', '20'));
 const profile = one('--profile', path.join(os.homedir(), '.litefin-tv-browser'));
-const outDir = path.resolve('dist', 'tv-test', 'recordings');
+// Outside the repo: `npm run package` cleans dist/
+const outDir = path.join(os.homedir(), '.litefin-perf-lab', 'recordings');
 
 const lab = new Lab({
     profileDir: profile,
