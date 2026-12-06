@@ -528,7 +528,8 @@ ${tizenDisplaySetting}
                 storage.setItem('pref:cssPruning', nextState ? 'false' : 'true');
                 cssPruningToggle.classList.toggle('active', nextState);
                 if (nextState) cssPruner.stop();
-                else cssPruner.start();
+                // Same engines as at app start (App.js): modern tier only
+                else if (!platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern') cssPruner.start();
                 log.info(`Disable CSS pruning set to: ${nextState}`);
             });
         }
